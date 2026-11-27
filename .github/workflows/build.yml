@@ -10,7 +10,17 @@ permissions:
   packages: write
 
 jobs:
+  verify-krea2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test setup failures, resumable downloads and runtime readiness without a GPU
+        run: |
+          python3 -m unittest discover -s krea2 -p 'test_*.py' -v
+          python3 -m py_compile krea2/bootstrap.py
+          bash -n krea2/pre_start.sh krea2/install.sh
   build:
+    needs: verify-krea2
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

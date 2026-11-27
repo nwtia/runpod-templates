@@ -1139,10 +1139,10 @@
               }
             },
             "widgets_values": [
-              "Qwen_Image-VAE.safetensors"
+              "wan_2.1_vae.safetensors"
             ],
             "widgets_values_named": {
-              "vae_name": "Qwen_Image-VAE.safetensors"
+              "vae_name": "wan_2.1_vae.safetensors"
             }
           },
           {
@@ -1344,11 +1344,11 @@
               }
             },
             "widgets_values": [
-              "finepornV1TURBOKrea2_v10.safetensors",
+              "Krea2IntoRealismV1-Int8.safetensors",
               "default"
             ],
             "widgets_values_named": {
-              "unet_name": "finepornV1TURBOKrea2_v10.safetensors",
+              "unet_name": "Krea2IntoRealismV1-Int8.safetensors",
               "weight_dtype": "default"
             }
           }

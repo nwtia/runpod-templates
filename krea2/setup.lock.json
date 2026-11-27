@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/588feaf955b08b9ac4723eeb751752ab045dba71/text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
+      "path": "models/text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
+      "sha256": "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
+      "bytes": 5242467968
+    },
+    {
+      "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/d6258323e18f14c60d37899da97ca555f3118259/split_files/vae/wan_2.1_vae.safetensors",
+      "path": "models/vae/wan_2.1_vae.safetensors",
+      "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
+      "bytes": 253815318
+    },
+    {
+      "url": "https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/d4d6c8e9edb60587f9f6531b89995e668d5982dc/krea2_turbo_4step_rank_64_lora.safetensors",
+      "path": "models/loras/krea2_turbo_4step_rank_64_lora.safetensors",
+      "sha256": "20c1fb1bb66477fb3b19e501d69b55e1d2a25c7ce6550bb142529220838d80a4",
+      "bytes": 438160640
+    },
+    {
+      "url": "https://huggingface.co/Kutches/Kr3a/resolve/078749da4db0426964ce714399c78e21b2997968/snofs_krea_v1_1.safetensors",
+      "path": "models/loras/snofs_krea_v1_1.safetensors",
+      "sha256": "af6f66910ab1c0ec158b83cdd551a6ccfd14d0f2f79ceee7485f42fddac90a65",
+      "bytes": 1562410272
+    },
+    {
+      "url": "https://huggingface.co/carlperez1933/my-loras/resolve/5a6d4e072b1b524cfca0050395b4661b88b24180/krea2/realcumk4.safetensors",
+      "path": "models/loras/realcumkrea4.safetensors",
+      "sha256": "ed63d69a856c7b6bff0ce60e3a8539ff4758ee5327e808536635981de8eaada7",
+      "bytes": 457116048
+    },
+    {
+      "url": "https://huggingface.co/Kutches/Kr3a/resolve/078749da4db0426964ce714399c78e21b2997968/nicegirls_krea2.safetensors",
+      "path": "models/loras/nicegirls_krea2.safetensors",
+      "sha256": "25847a032823dbd634e5b9f79866319b174557bce753367e4a08fddfea7eb57b",
+      "bytes": 114324736
+    },
+    {
+      "url": "https://huggingface.co/enzinoai/IntoRealism-Krea-2/resolve/1e3c7767c80482ccbdac1e3dbe0f73896985f4a5/Krea2IntoRealismV1-Int8.safetensors",
+      "path": "models/diffusion_models/Krea2IntoRealismV1-Int8.safetensors",
+      "sha256": "8b0a8dea2a7aeb62ddb195d430e86d77d3631f5a5cc68f765d4b3a945fdef4a5",
+      "bytes": 12903237026
+    }
+  ],
+  "nodes": [
+    {
+      "name": "rgthree-comfy",
+      "url": "https://github.com/rgthree/rgthree-comfy.git",
+      "revision": "bc48c6aaeca87bedbc14245d89f9bc6be37a630e",
+      "types": [
+        "Power Lora Loader (rgthree)"
+      ]
+    },
+    {
+      "name": "comfyui-easy-use",
+      "url": "https://github.com/yolain/ComfyUI-Easy-Use.git",
+      "revision": "f141539dfea4e69ac742967d5380cf97d60c007d",
+      "types": [
+        "easy positive",
+        "easy promptConcat"
+      ]
+    }
+  ]
+}

@@ -1,19 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-
+mkdir -p /workspace/logs
+export PYTHONUNBUFFERED=1
 export DISABLE_AUTOLAUNCH=1
 bash /pre_start-comfyui.sh
 unset DISABLE_AUTOLAUNCH
-
-mkdir -p /workspace/bootstrap /workspace/logs
-cp /opt/nwtia/workflow.json /workspace/bootstrap/Krea2.json
-
-if [[ ! -f /workspace/.nwtia-krea2-ready ]]; then
-  if /opt/nwtia/install.sh 2>&1 | tee /workspace/logs/nwtia-install.log; then
-    touch /workspace/.nwtia-krea2-ready
-  else
-    echo "NWTIA setup incomplete. Restart the Pod or inspect /workspace/logs/nwtia-install.log" >&2
-  fi
-fi
-
-/start_comfyui.sh ${EXTRA_ARGS:-}
+# Revalidate on every boot. An old ready marker must not hide missing files.
+python3 /opt/nwtia/bootstrap.py 2>&1 | tee -a /workspace/logs/nwtia-install.log

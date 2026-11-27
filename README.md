@@ -12,3 +12,5 @@ Recommended Runpod configuration: NVIDIA GPU with 48 GB VRAM, 10 GB container di
 
 OpenJutsu V3 uses a 20 GB container disk and a 160 GB persistent volume. It exposes HTTP 8080 through RunPod HTTPS. Open the private OUVRIR OPENJUTSU link in the Pod logs; no SSH setup or password entry is needed. Model weights are downloaded and SHA256-verified on first launch. Two short public-video tests passed on A100 80 GB: 303.54 seconds cold and 101.50 seconds warm. See the OpenJutsu README for scope and limits.
 
+
+Krea2 startup verification and recovery behavior: [setup guide](krea2/README.md). The image checks actual files and loaded node types on every boot; incomplete setup shows a diagnostic page rather than a broken canvas. No API key is required.
