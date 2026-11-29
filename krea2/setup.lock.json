@@ -16,7 +16,7 @@
     {
       "url": "https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/d4d6c8e9edb60587f9f6531b89995e668d5982dc/krea2_turbo_4step_rank_64_lora.safetensors",
       "path": "models/loras/krea2_turbo_4step_rank_64_lora.safetensors",
-      "sha256": "20c1fb1bb66477fb3b19e501d69b55e1d2a25c7ce6550bb142529220838d80a4",
+      "sha256": "598013d244a55871159a88eab6d6ef788dd8ccc9b260b34b6a5c0586a2369f38",
       "bytes": 438160640
     },
     {

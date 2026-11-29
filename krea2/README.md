@@ -14,11 +14,15 @@ If setup fails, an explicit diagnostic page replaces the canvas, with the failin
 - Interrupted/non-git custom-node folders are preserved outside `custom_nodes`, under `/workspace/nwtia-backups`, so they cannot be imported as duplicate plugins.
 - `/opt/nwtia/install.sh` repairs files only; it does not open a second server. Restart **ComfyUI** after a manual repair. Do not repeatedly create or restart Pods to troubleshoot.
 
+If an existing Pod reports an integrity failure for `krea2_turbo_4step_rank_64_lora.safetensors`, back up any files stored outside `/workspace`, then use **Edit Pod** to apply the corrected image. RunPod resets the container disk when applying an edit. Keep the existing workspace volume attached so the installer can reuse verified files. See [Manage Pods](https://docs.runpod.io/pods/manage-pods#update-a-pod).
+
 ## Verification without a GPU
 
 ```sh
 python3 -m unittest discover -s krea2 -p 'test_*.py' -v
 bash -n krea2/pre_start.sh krea2/install.sh
+python3 krea2/verify_manifest.py
 ```
 
 Tests use temporary directories and tiny local HTTP fixtures; they do not download model weights, install Python packages globally or rent a GPU. They cover failed downloads/imports, stale readiness, storage shortage, correct interpreter selection, corrupt/partial files, model discovery, subgraph types, saved workflows and the diagnostic page. Passing these checks is **not** proof of a new GPU generation or cold-boot timing.
+The manifest check uses Hugging Face metadata to validate each pinned revision, file size and SHA-256 before publishing the image.
