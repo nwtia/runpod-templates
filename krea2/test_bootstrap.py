@@ -1,11 +1,16 @@
 import contextlib
 import hashlib
+import http.client
 import http.server
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import socket
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -48,7 +53,10 @@ class BootstrapTests(unittest.TestCase):
         self.lock = {'version': 1, 'models': [self.model], 'nodes': []}
         self.graph = {'nodes': [{'type': 'group-id'}, {'type': 'easy positive'}], 'definitions': {'subgraphs': [{'id': 'group-id', 'nodes': [{'type': 'UNETLoader'}, {'type': 'CLIPLoader'}, {'type': 'VAELoader'}]}]}}
         self.save()
-        self.setup = b.Setup(self.bundle, self.root / 'workspace', self.comfy)
+        self.runtime = self.root / 'runtime'
+        self.runtime.mkdir()
+        self.live = self.runtime / 'comfyui-ready'
+        self.setup = b.Setup(self.bundle, self.root / 'workspace', self.comfy, self.runtime)
         self.path = self.comfy / self.model['path']
 
     def save(self):
@@ -106,23 +114,37 @@ class BootstrapTests(unittest.TestCase):
 
     def test_failed_install_never_launches_comfyui_or_writes_ready(self):
         fake = self.setup
-        with mock.patch.object(b, 'Setup', return_value=fake), mock.patch.object(b, 'status_server', return_value=mock.Mock()), mock.patch.object(fake, 'install', side_effect=b.SetupError('fixture download failure')), mock.patch.object(fake, 'run') as launch, mock.patch.object(b.threading, 'Event') as event:
-            event.return_value.wait.side_effect = KeyboardInterrupt
-            with self.assertRaises(KeyboardInterrupt): b.main()
-            launch.assert_not_called(); self.assertFalse(fake.marker.exists()); self.assertEqual(fake.status['state'], 'failed')
+        with mock.patch.object(b, 'Setup', return_value=fake), mock.patch.object(fake, 'install', side_effect=b.SetupError('fixture download failure')), mock.patch.object(fake, 'run') as launch:
+            self.assertEqual(b.main(), 1)
+        launch.assert_not_called()
+        self.assertFalse(fake.marker.exists())
+        self.assertFalse(self.live.exists())
+        self.assertEqual(fake.status['state'], 'failed')
 
     def test_import_failure_removes_old_ready_and_blocks_canvas(self):
-        server = mock.Mock(); fake = self.setup; fake.marker.write_text('stale')
-        with mock.patch.object(b, 'Setup', return_value=fake), mock.patch.object(b, 'status_server', return_value=server), mock.patch.object(fake, 'install'), mock.patch.object(fake, 'run'), mock.patch.object(fake, 'validate_runtime', side_effect=b.SetupError('node import failed')), mock.patch.object(b.subprocess, 'run') as stop, mock.patch.object(b.threading, 'Event') as event:
-            event.return_value.wait.side_effect = KeyboardInterrupt
-            with self.assertRaises(KeyboardInterrupt): b.main()
-            stop.assert_called_once_with(['fuser', '-k', '3001/tcp'], check=False); self.assertFalse(fake.marker.exists()); self.assertEqual(fake.status['state'], 'failed')
+        fake = self.setup
+        fake.marker.write_text('stale')
+        self.live.touch()
+        with mock.patch.object(b, 'Setup', return_value=fake), mock.patch.object(fake, 'install'), mock.patch.object(fake, 'run'), mock.patch.object(fake, 'validate_runtime', side_effect=b.SetupError('node import failed')), mock.patch.object(b.subprocess, 'run') as stop:
+            self.assertEqual(b.main(), 1)
+        stop.assert_called_once_with(['fuser', '-k', '3001/tcp'], check=False)
+        self.assertFalse(fake.marker.exists())
+        self.assertFalse(self.live.exists())
+        self.assertEqual(fake.status['state'], 'failed')
 
     def test_success_marks_ready_only_after_runtime_check(self):
         fake = self.setup
-        def runtime(): self.assertFalse(fake.marker.exists())
-        with mock.patch.object(b, 'Setup', return_value=fake), mock.patch.object(b, 'status_server', return_value=mock.Mock()), mock.patch.object(fake, 'install'), mock.patch.object(fake, 'run'), mock.patch.object(fake, 'validate_runtime', side_effect=runtime): b.main()
-        self.assertEqual(fake.status['state'], 'ready'); self.assertTrue(fake.marker.exists())
+
+        def runtime():
+            self.assertFalse(fake.marker.exists())
+            self.assertFalse(self.live.exists())
+            self.assertIn('Loading ComfyUI', (self.runtime / 'status.html').read_text())
+
+        with mock.patch.object(b, 'Setup', return_value=fake), mock.patch.object(fake, 'install'), mock.patch.object(fake, 'run'), mock.patch.object(fake, 'validate_runtime', side_effect=runtime):
+            self.assertEqual(b.main(), 0)
+        self.assertEqual(fake.status['state'], 'ready')
+        self.assertTrue(fake.marker.exists())
+        self.assertTrue(self.live.exists())
 
     def test_install_does_not_overwrite_saved_workflow(self):
         workflows = self.comfy / 'user/default/workflows'; workflows.mkdir(parents=True)
@@ -132,16 +154,111 @@ class BootstrapTests(unittest.TestCase):
 
     def test_failure_page_is_clear_and_does_not_expose_raw_logs(self):
         self.setup.state('failed', 'Setup could not finish', 'Missing extensions <safe>')
-        server = b.status_server(self.setup, host='127.0.0.1', port=0)
-        try:
-            with b.urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}/') as response:
-                page = response.read().decode()
-                self.assertIn('Setup needs attention', page)
-                self.assertIn('Missing extensions &lt;safe&gt;', page)
-                self.assertIn('GPU remains billable', page)
-                self.assertNotIn('http-equiv="refresh"', page)
-                self.assertEqual(response.headers['Cache-Control'], 'no-store')
-        finally: server.shutdown(); server.server_close()
+        page = (self.runtime / 'status.html').read_text()
+        self.assertIn('Setup needs attention', page)
+        self.assertIn('Missing extensions &lt;safe&gt;', page)
+        self.assertIn('GPU remains billable', page)
+        self.assertNotIn('http-equiv="refresh"', page)
+
+    @unittest.skipUnless(shutil.which('nginx'), 'nginx is required for the port 3000 integration test')
+    def test_port_3000_serves_refreshing_page_through_runtime_validation(self):
+        initial_page = self.bundle / 'initial-status.html'
+        initial_page.write_text(b.render_status(b.INITIAL_STATUS))
+        mime_types = self.root / 'mime.types'
+        mime_types.write_text('types { text/html html; }')
+        with socket.socket() as bound:
+            bound.bind(('127.0.0.1', 0))
+            port = bound.getsockname()[1]
+        url = f'http://127.0.0.1:{port}'
+
+        class Comfy(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith('/ws') and self.headers.get('Upgrade') == 'websocket':
+                    self.send_response(101)
+                    self.send_header('Upgrade', 'websocket')
+                    self.send_header('Connection', 'Upgrade')
+                    self.end_headers()
+                    return
+                body = b'ComfyUI content'
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers['Content-Length']))
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        comfy = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Comfy)
+        self.addCleanup(comfy.server_close)
+        config = (Path(__file__).with_name('nginx.conf').read_text()
+                  .replace('http {', 'http { access_log off;')
+                  .replace('/etc/nginx/mime.types', str(mime_types))
+                  .replace('listen 3000;', f'listen 127.0.0.1:{port};')
+                  .replace('127.0.0.1:3001', f'127.0.0.1:{comfy.server_port}')
+                  .replace('/dev/shm/nwtia', str(self.runtime))
+                  .replace('/opt/nwtia/initial-status.html', str(initial_page)))
+        config_path = self.root / 'nginx.conf'
+        config_path.write_text(config)
+        process = subprocess.Popen(
+            ['nginx', '-p', str(self.root), '-c', str(config_path), '-e', 'stderr',
+             '-g', f'daemon off; master_process off; pid {self.root / "nginx.pid"};'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        self.addCleanup(process.stderr.close)
+        self.addCleanup(process.wait, 5)
+        self.addCleanup(process.terminate)
+
+        def page():
+            with b.urllib.request.urlopen(url, timeout=2) as response:
+                return response.headers, response.read().decode()
+
+        for _ in range(30):
+            try:
+                headers, body = page()
+                break
+            except OSError:
+                if process.poll() is not None:
+                    self.fail(process.stderr.read().decode())
+                time.sleep(0.05)
+        else:
+            self.fail('nginx never became available')
+        self.assertIn('Preparing workspace', body)
+        self.assertIn('http-equiv="refresh" content="5"', body)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertIn('text/html', headers['Content-Type'])
+
+        # ComfyUI can already accept connections while the bootstrap still validates it.
+        thread = threading.Thread(target=comfy.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(comfy.shutdown)
+        self.setup.state('installing', 'Loading ComfyUI and checking the workflow')
+        self.assertIn('Loading ComfyUI', page()[1])
+        self.live.touch()
+        self.assertEqual(page()[1], 'ComfyUI content')
+        prompt = b'{"prompt": {"test": "fixture"}}'
+        request = b.urllib.request.Request(url + '/api/prompt', data=prompt)
+        with b.urllib.request.urlopen(request, timeout=2) as response:
+            self.assertEqual(response.read(), prompt)
+
+        websocket = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+        self.addCleanup(websocket.close)
+        websocket.request('GET', '/ws?clientId=test', headers={'Upgrade': 'websocket', 'Connection': 'Upgrade'})
+        self.assertEqual(websocket.getresponse().status, 101)
+
+        self.live.unlink()
+        self.setup.state('failed', 'Invalid runtime')
+        headers, body = page()
+        self.assertIn('Invalid runtime', body)
+        self.assertNotIn('http-equiv="refresh"', body)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
 
     def test_runtime_timeout_does_not_mark_ready(self):
         with self.assertRaisesRegex(b.SetupError, 'did not become ready'):
@@ -193,10 +310,18 @@ class BootstrapTests(unittest.TestCase):
                 install.assert_not_called()
 
     def test_full_disk_does_not_hide_failure_status(self):
-        with mock.patch.object(Path, 'write_text', side_effect=OSError('full disk')):
+        original_write = Path.write_text
+
+        def limited_disk(path, *args, **kwargs):
+            if path.parent == self.setup.logdir:
+                raise OSError('full disk')
+            return original_write(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'write_text', limited_disk):
             self.setup.state('failed', 'Storage full', 'Stop the Pod and check storage.')
         self.assertEqual(self.setup.status['state'], 'failed')
         self.assertEqual(self.setup.status['stage'], 'Storage full')
+        self.assertIn('Storage full', (self.runtime / 'status.html').read_text())
 
 
 if __name__ == '__main__': unittest.main()

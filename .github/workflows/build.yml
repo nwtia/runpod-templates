@@ -14,6 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install nginx for the port 3000 integration test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx
       - name: Test setup failures, resumable downloads and runtime readiness without a GPU
         run: |
           python3 -m unittest discover -s krea2 -p 'test_*.py' -v

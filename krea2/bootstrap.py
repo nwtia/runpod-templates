@@ -3,7 +3,6 @@
 import hashlib
 import fcntl
 import html
-import http.server
 import json
 import os
 from pathlib import Path
@@ -11,10 +10,16 @@ import shlex
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
+
+RUNTIME_DIR = Path('/dev/shm/nwtia')
+INITIAL_STATUS = {
+    'state': 'installing',
+    'stage': 'Preparing workspace',
+    'message': 'Keep this page open. Models and tools are being checked.',
+}
 
 
 class SetupError(RuntimeError):
@@ -30,7 +35,7 @@ def digest(path):
 
 
 class Setup:
-    def __init__(self, bundle=None, workspace=None, comfy=None):
+    def __init__(self, bundle=None, workspace=None, comfy=None, runtime=None):
         self.bundle = Path(bundle or os.environ.get('NWTIA_BUNDLE', '/opt/nwtia'))
         self.workspace = Path(workspace or os.environ.get('NWTIA_WORKSPACE', '/workspace'))
         candidates = [self.workspace / 'ComfyUI', self.workspace / 'runpod-slim/ComfyUI']
@@ -39,18 +44,25 @@ class Setup:
         self.logdir = self.workspace / 'logs'
         self.logdir.mkdir(parents=True, exist_ok=True)
         self.marker = self.workspace / '.nwtia-krea2-ready'
-        self.status = {'state': 'installing', 'stage': 'Preparing workspace', 'message': 'Keep this page open. Models and tools are being checked.'}
+        self.runtime = runtime
+        self.status = INITIAL_STATUS.copy()
         self.python = None
 
     def state(self, state, stage, message=''):
         self.status = {'state': state, 'stage': stage, 'message': message}
+        if self.runtime is not None and state != 'ready':
+            # Keep the public page independent of the disk used for model weights.
+            page = self.runtime / 'status.html'
+            draft = page.with_suffix('.tmp')
+            draft.write_text(render_status(self.status), encoding='utf-8')
+            draft.replace(page)
         tmp = self.logdir / 'nwtia-status.json.tmp'
         try:
             tmp.write_text(json.dumps(self.status))
             tmp.replace(self.logdir / 'nwtia-status.json')
         except OSError:
             # A full disk must not hide the diagnostic page or turn success into
-            # a retry loop. The page reads the in-memory status, never raw logs.
+            # a retry loop. The public page lives in shared memory.
             print('[NWTIA] Status could not be saved to disk.', file=sys.stderr)
         print(f'[NWTIA] {stage}: {message}', flush=True)
 
@@ -190,60 +202,61 @@ class Setup:
         raise SetupError('ComfyUI did not become ready. See /workspace/logs/comfyui.log. No ready marker was written.')
 
 
-def status_server(setup, host='0.0.0.0', port=3001):
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *_):
-            pass
-
-        def do_GET(self):
-            status = setup.status
-            title = 'Setup needs attention' if status['state'] == 'failed' else 'Preparing your NWTIA studio'
-            refresh = '<meta http-equiv="refresh" content="5">' if status['state'] != 'failed' else ''
-            body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}'
-                    '<style>body{background:#101010;color:#fff;font:17px/1.6 system-ui;margin:0;padding:8vw}main{max-width:720px;margin:auto}h1{font-size:clamp(32px,5vw,54px);line-height:1.1}strong{color:#ff8876}code{overflow-wrap:anywhere}p{color:#ccc}</style>'
-                    f'<main><strong>NWTIA · KREA2</strong><h1>{title}</h1><h2>{html.escape(status["stage"])}</h2><p>{html.escape(status["message"])}</p>'
-                    '<p>Logs: <code>/workspace/logs/nwtia-install.log</code> and <code>/workspace/logs/comfyui.log</code>.</p>'
-                    + ('<p><strong>The GPU remains billable. Stop the Pod while asking support for help.</strong> Keep your output files before stopping it. Send the error and the latest log lines to contact@nowaythisisai.com; hide any keys or private connection links.</p>' if status['state'] == 'failed' else '<p>The first start downloads large model files. This page refreshes automatically. There is no need to install extensions yourself.</p>') + '</main>').encode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
-            self.send_header('Cache-Control', 'no-store')
-            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-    server = http.server.ThreadingHTTPServer((host, port), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server
+def render_status(status):
+    failed = status['state'] == 'failed'
+    title = 'Setup needs attention' if failed else 'Preparing your NWTIA studio'
+    refresh = '' if failed else '<meta http-equiv="refresh" content="5">'
+    guidance = (
+        '<p><strong>The GPU remains billable. Stop the Pod while asking support for help.</strong> '
+        'Keep your output files before stopping it. Send the error and the latest log lines to '
+        'contact@nowaythisisai.com; hide any keys or private connection links.</p>'
+        if failed else
+        '<p>Keep this tab open. ComfyUI will open here automatically when setup finishes.</p>'
+    )
+    return (
+        '<!doctype html><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f'{refresh}'
+        '<style>body{background:#101010;color:#fff;font:17px/1.6 system-ui;margin:0;padding:8vw}'
+        'main{max-width:720px;margin:auto}h1{font-size:clamp(32px,5vw,54px);line-height:1.1}'
+        'strong{color:#ff8876}code{overflow-wrap:anywhere}p{color:#ccc}</style>'
+        f'<main><strong>NWTIA · KREA2</strong><h1>{title}</h1>'
+        f'<h2>{html.escape(status["stage"])}</h2><p>{html.escape(status["message"])}</p>'
+        '<p>Logs: <code>/workspace/logs/nwtia-install.log</code> and <code>/workspace/logs/comfyui.log</code>.</p>'
+        f'{guidance}</main>'
+    )
 
 
 def main():
-    setup = Setup()
+    setup = Setup(runtime=RUNTIME_DIR)
+    setup.runtime.mkdir(parents=True, exist_ok=True)
+    live = setup.runtime / 'comfyui-ready'
+    live.unlink(missing_ok=True)
     setup.marker.unlink(missing_ok=True)
-    server = status_server(setup)
+    launching = False
     try:
         setup.install()
         setup.state('installing', 'Loading ComfyUI and checking the workflow')
-        server.shutdown()
-        server.server_close()
-        server = None
+        launching = True
         setup.run(['/start_comfyui.sh', *shlex.split(os.environ.get('EXTRA_ARGS', ''))])
         setup.validate_runtime()
-        setup.state('ready', 'Ready', 'Open Workflows → NWTIA-Krea2-first-image. The model and required node types are available.')
         setup.marker.write_text(json.dumps({'version': setup.lock['version'], 'checked_at': time.time()}))
+        live.touch()
+        setup.state('ready', 'Ready', 'Open Workflows → NWTIA-Krea2-first-image. The model and required node types are available.')
+        return 0
     except Exception as exc:
+        live.unlink(missing_ok=True)
         setup.marker.unlink(missing_ok=True)
         setup.state('failed', 'Setup could not finish', str(exc) if isinstance(exc, SetupError) else 'Unexpected setup error. See nwtia-install.log.')
-        if server is None:
+        if launching:
             subprocess.run(['fuser', '-k', '3001/tcp'], check=False)
-            server = status_server(setup)
-        # Keep the diagnostic page available, never a broken ComfyUI canvas.
-        # This does not stop RunPod billing or create/restart any Pod.
-        threading.Event().wait()
+        return 1
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--install-only']:
+    if sys.argv[1:] == ['--initial-page']:
+        print(render_status(INITIAL_STATUS))
+    elif sys.argv[1:] == ['--install-only']:
         try:
             setup = Setup()
             setup.install()
@@ -252,4 +265,4 @@ if __name__ == '__main__':
             print('[NWTIA] SETUP FAILED: ' + str(exc), file=sys.stderr)
             sys.exit(1)
     else:
-        main()
+        sys.exit(main())

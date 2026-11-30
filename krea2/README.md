@@ -2,9 +2,9 @@
 
 The public RunPod template `e3r05prvsi` uses `ghcr.io/nwtia/nwtia-runpod-krea2:latest`.
 
-On first boot, HTTP port 3000 shows setup progress through the base image's existing proxy. The installer checks storage, installs the two custom-node packs into **ComfyUI's own Python environment**, and downloads the seven model files in `setup.lock.json`. Interrupted downloads resume. Files reach their final names only after exact size and SHA-256 verification. Node packs are pinned to the revisions in the manifest.
+On first boot, HTTP port 3000 shows setup progress while the installer checks storage, installs the two custom-node packs into **ComfyUI's own Python environment**, and downloads the seven model files in `setup.lock.json`. Interrupted downloads resume. Files reach their final names only after exact size and SHA-256 verification. Node packs are pinned to the revisions in the manifest.
 
-Every subsequent boot rechecks actual files; a leftover `.nwtia-krea2-ready` does not skip checks. After starting ComfyUI, `/object_info` must expose the required native/custom node types, including those inside the workflow subgraph, and the intended UNET/CLIP/VAE model names. Only then is readiness recorded.
+Every subsequent boot rechecks actual files; a leftover `.nwtia-krea2-ready` does not skip checks. After starting ComfyUI, `/object_info` must expose the required native/custom node types, including those inside the workflow subgraph, and the intended UNET/CLIP/VAE model names. Port 3000 keeps serving the preparation page during these checks. Once they pass, it serves ComfyUI on the next automatic refresh in the same tab.
 
 If setup fails, an explicit diagnostic page replaces the canvas, with the failing stage and log paths. The GPU **remains billable**: stop the Pod while asking for help, after saving any output files. This bootstrap does not create, restart or terminate Pods, and contains no API key. A template/image update does not change existing customers' Pods.
 

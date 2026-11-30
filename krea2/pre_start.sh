@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+rm -f /dev/shm/nwtia/comfyui-ready /dev/shm/nwtia/status.html
 mkdir -p /workspace/logs
 export PYTHONUNBUFFERED=1
 export DISABLE_AUTOLAUNCH=1
